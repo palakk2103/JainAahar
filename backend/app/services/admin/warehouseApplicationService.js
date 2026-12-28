@@ -82,6 +82,15 @@ export function formatWarehouseApplication(warehouse) {
     documents: docs,
     documentFiles,
     location: warehouse.address || (warehouse.city ? `${warehouse.city}, ${warehouse.state || ""}` : "Not provided"),
+    lat: Array.isArray(warehouse.location?.coordinates) && warehouse.location.coordinates.length >= 2
+      ? warehouse.location.coordinates[1]
+      : null,
+    lng: Array.isArray(warehouse.location?.coordinates) && warehouse.location.coordinates.length >= 2
+      ? warehouse.location.coordinates[0]
+      : null,
+    coordinates: Array.isArray(warehouse.location?.coordinates) && warehouse.location.coordinates.length >= 2
+      ? warehouse.location.coordinates
+      : null,
     description: warehouse.description || "No application note provided.",
     verificationScore: docs.length
       ? Math.min(100, 55 + docs.length * 12 + (warehouse.address ? 10 : 0))

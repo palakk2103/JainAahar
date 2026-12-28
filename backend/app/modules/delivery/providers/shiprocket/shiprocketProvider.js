@@ -29,6 +29,26 @@ export const shiprocketProvider = {
       ? (hasDigit ? rawAddress : `Plot No. 1, ${rawAddress}`)
       : "Plot No. 1, Main Street";
 
+    const seenSkus = new Set();
+    const orderItems = (items || []).map((item, idx) => {
+      const rawSku =
+        String(item.sku || item.productId || `SKU-${idx + 1}`).trim() ||
+        `SKU-${idx + 1}`;
+      let sku = rawSku;
+      if (seenSkus.has(sku.toLowerCase())) {
+        sku = `${rawSku}-${idx + 1}`;
+      }
+      seenSkus.add(sku.toLowerCase());
+      return {
+        name: item.name || "Item",
+        sku,
+        units: item.qty || 1,
+        selling_price: item.price || item.value || 100,
+        discount: 0,
+        tax: 0,
+      };
+    });
+
     const payload = {
       order_id: orderId,
       order_date: new Date().toISOString().slice(0, 19).replace("T", " "),
@@ -43,14 +63,7 @@ export const shiprocketProvider = {
       billing_email: drop?.email || "customer@example.com",
       billing_phone: drop?.phone || "9999999999",
       shipping_is_billing: true,
-      order_items: (items || []).map((item) => ({
-        name: item.name || "Item",
-        sku: item.sku || item.productId || "SKU-001",
-        units: item.qty || 1,
-        selling_price: item.price || item.value || 100,
-        discount: 0,
-        tax: 0,
-      })),
+      order_items: orderItems,
       payment_method: paymentMode === "COD" ? "COD" : "Prepaid",
       sub_total: totalValue || 100,
       length: 10,

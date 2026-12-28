@@ -67,9 +67,21 @@ export const warehouseMgmtApi = {
 
   async updateWarehouse(id, updateData) {
     try {
-      const response = await axiosInstance.put("/warehouse/profile", updateData);
+      const response = await axiosInstance.put(`/admin/warehouses/${id}`, updateData);
       return response;
     } catch (err) {
+      if (err?.response?.status === 403) {
+        try {
+          return await axiosInstance.put("/warehouse/profile", updateData);
+        } catch (fallbackErr) {
+          return {
+            data: {
+              success: false,
+              message: fallbackErr.response?.data?.message || fallbackErr.message,
+            },
+          };
+        }
+      }
       return { data: { success: false, message: err.response?.data?.message || err.message } };
     }
   },

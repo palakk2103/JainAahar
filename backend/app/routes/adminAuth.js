@@ -25,6 +25,7 @@ import {
     getActiveWarehouses,
     approveWarehouseApplication,
     rejectWarehouseApplication,
+    updateWarehouseByAdmin,
     getSellerWithdrawals,
     getDeliveryWithdrawals,
     updateWithdrawalStatus,
@@ -223,6 +224,12 @@ router.delete(
     verifyToken,
     allowRoles("admin"),
     rejectWarehouseApplication
+);
+router.put(
+    "/warehouses/:id",
+    verifyToken,
+    allowRoles("admin"),
+    updateWarehouseByAdmin
 );
 
 router.get(

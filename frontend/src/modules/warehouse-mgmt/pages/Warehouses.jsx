@@ -5,6 +5,7 @@ import DataTable from "@shared/components/ui/DataTable";
 import Badge from "@shared/components/ui/Badge";
 import Modal from "@shared/components/ui/Modal";
 import Loader from "@shared/components/ui/Loader";
+import MapPicker from "@shared/components/MapPicker";
 import { warehouseMgmtApi } from "../services/warehouseMgmtApi";
 import { Building2, Eye, Edit3, Package, MapPin, Phone, Mail, Truck, LayoutDashboard } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -14,6 +15,7 @@ export const Warehouses = () => {
   const [warehouses, setWarehouses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editingWh, setEditingWh] = useState(null);
+  const [isMapOpen, setIsMapOpen] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -36,8 +38,12 @@ export const Warehouses = () => {
     e.preventDefault();
     if (!editingWh) return;
     try {
-      await warehouseMgmtApi.updateWarehouse(editingWh.id, editingWh);
-      toast.success("Warehouse updated (Frontend state)");
+      const res = await warehouseMgmtApi.updateWarehouse(editingWh.id, editingWh);
+      if (res?.data?.success === false) {
+        toast.error(res.data?.message || "Failed to save changes");
+        return;
+      }
+      toast.success("Warehouse updated successfully");
       setEditingWh(null);
       fetchWarehouses();
     } catch (err) {
@@ -215,6 +221,42 @@ export const Warehouses = () => {
                 className="ds-input w-full font-mono"
               />
             </div>
+            <div className="space-y-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-700">Exact Warehouse Coordinates (for 7 km Radius)</label>
+                <button
+                  type="button"
+                  onClick={() => setIsMapOpen(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-white text-[11px] font-bold hover:bg-primary/90"
+                >
+                  <MapPin size={12} /> Pick on Map
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-500 block mb-1">Latitude</label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={editingWh.lat ?? editingWh.location?.coordinates?.[1] ?? ""}
+                    onChange={(e) => setEditingWh({ ...editingWh, lat: e.target.value })}
+                    placeholder="e.g. 25.4320"
+                    className="ds-input w-full font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-500 block mb-1">Longitude</label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={editingWh.lng ?? editingWh.location?.coordinates?.[0] ?? ""}
+                    onChange={(e) => setEditingWh({ ...editingWh, lng: e.target.value })}
+                    placeholder="e.g. 77.6640"
+                    className="ds-input w-full font-mono text-xs"
+                  />
+                </div>
+              </div>
+            </div>
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
               <button
                 type="button"
@@ -232,6 +274,37 @@ export const Warehouses = () => {
             </div>
           </form>
         </Modal>
+      )}
+
+      {isMapOpen && editingWh && (
+        <MapPicker
+          isOpen={isMapOpen}
+          onClose={() => setIsMapOpen(false)}
+          initialLocation={
+            (editingWh.lat ?? editingWh.location?.coordinates?.[1]) &&
+            (editingWh.lng ?? editingWh.location?.coordinates?.[0])
+              ? {
+                  lat: Number(editingWh.lat ?? editingWh.location?.coordinates?.[1]),
+                  lng: Number(editingWh.lng ?? editingWh.location?.coordinates?.[0]),
+                }
+              : null
+          }
+          onConfirm={(loc) => {
+            setEditingWh((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    lat: loc.lat,
+                    lng: loc.lng,
+                    address: prev.address || loc.address || "",
+                    city: prev.city || loc.city || "",
+                    pincode: prev.pincode || loc.pincode || "",
+                  }
+                : prev
+            );
+            setIsMapOpen(false);
+          }}
+        />
       )}
     </div>
   );

@@ -15,6 +15,12 @@ import { emitNotificationEvent } from "../modules/notifications/notification.emi
 import { NOTIFICATION_EVENTS } from "../modules/notifications/notification.constants.js";
 import { WORKFLOW_STATUS } from "../constants/orderWorkflow.js";
 import { emitOrderStatusUpdate } from "./orderSocketEmitter.js";
+import {
+  getActiveHubWarehouses,
+  getDeliveryControlSettings,
+  resolveOrderDeliveryMode,
+  resolveZoneForAddress,
+} from "./deliveryControlService.js";
 import * as logger from "./logger.js";
 
 /**
@@ -48,7 +54,7 @@ export async function getFulfillmentsList({
     ];
   }
 
-  const [items, total] = await Promise.all([
+  const [items, total, deliveryControl, hubs] = await Promise.all([
     WarehouseFulfillment.find(query)
       .populate("warehouse", "warehouseName name city address phone")
       .populate("order", "orderId status workflowStatus pricing address customer paymentMode paymentStatus createdAt")
@@ -58,10 +64,21 @@ export async function getFulfillmentsList({
       .limit(limit)
       .lean(),
     WarehouseFulfillment.countDocuments(query),
+    getDeliveryControlSettings(),
+    getActiveHubWarehouses(),
   ]);
 
+  const enrichedItems = items.map((item) => ({
+    ...item,
+    deliveryMode: resolveOrderDeliveryMode(
+      item.order?.address,
+      deliveryControl,
+      hubs.shivpuriWarehouse,
+    ),
+  }));
+
   return {
-    items,
+    items: enrichedItems,
     total,
     page,
     limit,
@@ -150,8 +167,9 @@ export async function acceptFulfillment({ id, user }) {
   fulfillment.acceptedAt = new Date();
   await fulfillment.save();
 
+  let updatedOrder = null;
   try {
-    const updatedOrder = await Order.findByIdAndUpdate(
+    updatedOrder = await Order.findByIdAndUpdate(
       fulfillment.order,
       {
         $set: {
@@ -204,8 +222,9 @@ export async function startPicking({ id, user }) {
   fulfillment.pickingStartedAt = new Date();
   await fulfillment.save();
 
+  let updatedOrder = null;
   try {
-    const updatedOrder = await Order.findByIdAndUpdate(
+    updatedOrder = await Order.findByIdAndUpdate(
       fulfillment.order,
       {
         $set: {
@@ -417,8 +436,9 @@ export async function markReadyToShip({
   }
   await fulfillment.save();
 
+  let updatedOrder = null;
   try {
-    const updatedOrder = await Order.findByIdAndUpdate(
+    updatedOrder = await Order.findByIdAndUpdate(
       fulfillment.order,
       {
         $set: {
@@ -447,9 +467,25 @@ export async function markReadyToShip({
     logger.warn(`[WarehouseFulfillment] Error syncing order on ready to ship: ${syncErr.message}`);
   }
 
-  // Attempt automatic Shiprocket shipment creation
+  // Attempt automatic Shiprocket shipment creation unless city is in Own Delivery mode
   try {
-    await createShiprocketShipmentForFulfillment(fulfillment);
+    const orderForDispatch =
+      updatedOrder ||
+      (await Order.findById(fulfillment.order).select("address").lean());
+    const deliveryControl = await getDeliveryControlSettings();
+    const zoneInfo = await resolveZoneForAddress({
+      address: orderForDispatch?.address,
+      deliveryControl,
+    });
+    const deliveryMode = zoneInfo.deliveryMode;
+
+    if (deliveryMode === "own_delivery") {
+      logger.info(
+        `[WarehouseFulfillment] Own delivery mode active for order ${fulfillment.orderId}; skipping Shiprocket shipment creation.`,
+      );
+    } else {
+      await createShiprocketShipmentForFulfillment(fulfillment);
+    }
   } catch (shipErr) {
     logger.warn(`[WarehouseFulfillment] Automatic Shiprocket creation on READY_TO_SHIP failed (can retry): ${shipErr.message}`);
   }
@@ -492,6 +528,19 @@ export async function createShiprocketShipmentForFulfillment(fulfillmentDoc) {
 
   if (!order) {
     throw new Error("Associated order not found for Shiprocket shipment");
+  }
+
+  const deliveryControl = await getDeliveryControlSettings();
+  const zoneInfo = await resolveZoneForAddress({
+    address: order.address,
+    deliveryControl,
+  });
+  if (zoneInfo.deliveryMode === "own_delivery") {
+    const err = new Error(
+      "Shiprocket is disabled for this city (Own Delivery mode is active). Use Mark Shipped for manual delivery.",
+    );
+    err.statusCode = 400;
+    throw err;
   }
 
   const productIds = (fulfillmentDoc.items || [])
@@ -683,8 +732,9 @@ export async function markCompleted({ id, user, notes = "" }) {
   await fulfillment.save();
 
   // Update order status
+  let updatedOrder = null;
   try {
-    const updatedOrder = await Order.findByIdAndUpdate(
+    updatedOrder = await Order.findByIdAndUpdate(
       fulfillment.order,
       {
         $set: {

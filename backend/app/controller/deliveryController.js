@@ -466,6 +466,20 @@ export const createShipmentController = async (req, res) => {
             return handleResponse(res, 404, "Order not found");
         }
 
+        const { getDeliveryControlSettings, resolveZoneForAddress } = await import("../services/deliveryControlService.js");
+        const deliveryControl = await getDeliveryControlSettings();
+        const zoneInfo = await resolveZoneForAddress({
+            address: order.address,
+            deliveryControl,
+        });
+        if (zoneInfo.deliveryMode === "own_delivery") {
+            return handleResponse(
+                res,
+                400,
+                "Shiprocket is disabled for this city (Own Delivery mode is active).",
+            );
+        }
+
         const { createShipment } = await import("../modules/delivery/deliveryManager.js");
         const DeliveryShipment = (await import("../models/deliveryShipment.js")).default;
         const DeliveryAssignment = (await import("../models/deliveryAssignment.js")).default;

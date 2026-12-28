@@ -16,6 +16,11 @@ import {
   FLAT_PAN_INDIA_SHIPPING_FEE,
 } from "./shippingRateService.js";
 import {
+  assertOrderServiceable,
+  getDeliveryControlSettings,
+  resolveZoneForAddress,
+} from "./deliveryControlService.js";
+import {
   calculateHandlingFee,
   generateOrderPaymentBreakdown,
   hydrateOrderItems,
@@ -91,13 +96,19 @@ function round2(value) {
   return Number((Number(value || 0)).toFixed(2));
 }
 
-function buildAggregateBreakdown(sellerBreakdowns = [], shippingResult = null) {
+function buildAggregateBreakdown(sellerBreakdowns = [], shippingResult = null, zoneInfo = null) {
+  const productSubtotal = sumField(sellerBreakdowns, "productSubtotal");
+  const minimumOrderValue = Number(
+    zoneInfo?.minimumOrderValue ?? MINIMUM_ORDER_VALUE,
+  );
   const aggregate = {
     currency: sellerBreakdowns[0]?.currency || "INR",
-    productSubtotal: sumField(sellerBreakdowns, "productSubtotal"),
-    minimumOrderValue: MINIMUM_ORDER_VALUE,
-    minOrderRequirementMet: sumField(sellerBreakdowns, "productSubtotal") >= MINIMUM_ORDER_VALUE,
-    remainingForMinOrder: Math.max(0, round2(MINIMUM_ORDER_VALUE - sumField(sellerBreakdowns, "productSubtotal"))),
+    productSubtotal,
+    minimumOrderValue,
+    minOrderRequirementMet: productSubtotal >= minimumOrderValue,
+    remainingForMinOrder: Math.max(0, round2(minimumOrderValue - productSubtotal)),
+    deliveryZone: zoneInfo?.zone || "pan_india",
+    deliveryMode: zoneInfo?.deliveryMode || "shiprocket",
     deliveryFeeCharged: sumField(sellerBreakdowns, "deliveryFeeCharged"),
     handlingFeeCharged: sumField(sellerBreakdowns, "handlingFeeCharged"),
     tipTotal: sumField(sellerBreakdowns, "tipTotal"),
@@ -480,6 +491,19 @@ export async function buildCheckoutPricingSnapshot({
     "";
   const rawCity = address?.city || "";
 
+  const deliveryControl = await getDeliveryControlSettings({ session });
+  if (address && (rawPincode || rawCity || address.address || address.fullAddress)) {
+    assertOrderServiceable(
+      { ...address, pincode: rawPincode, city: rawCity },
+      deliveryControl,
+    );
+  }
+  const zoneInfo = await resolveZoneForAddress({
+    address: { ...(address || {}), pincode: rawPincode, city: rawCity },
+    deliveryControl,
+    session,
+  });
+
   let shippingResult = null;
   if (isShiprocketDynamic && rawPincode) {
     try {
@@ -625,6 +649,7 @@ export async function buildCheckoutPricingSnapshot({
   const aggregateBreakdown = buildAggregateBreakdown(
     sellerBreakdownEntries.map((entry) => entry.breakdown),
     shippingResult,
+    zoneInfo,
   );
 
   return {

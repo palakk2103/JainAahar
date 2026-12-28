@@ -7,6 +7,7 @@ import { useWishlist } from "../context/WishlistContext";
 import { useAuth } from "../../../core/context/AuthContext";
 import { customerApi } from "../services/customerApi";
 import { useLocation as useAppLocation } from "../context/LocationContext";
+import { loadGoogleMaps } from "@/core/services/googleMapsLoader";
 import { applyCloudinaryTransform } from "@/core/utils/imageUtils";
 import {
   MapPin,
@@ -180,8 +181,11 @@ const CheckoutPage = () => {
     return Number(pricingPreview?.productSubtotal ?? cartTotal ?? 0);
   }, [pricingPreview?.productSubtotal, cartTotal]);
 
-  const isBelowMinOrder = eligibleOrderAmount < MINIMUM_ORDER_VALUE;
-  const minOrderRemaining = Math.max(0, MINIMUM_ORDER_VALUE - eligibleOrderAmount);
+  const effectiveMinOrderValue = Number(
+    pricingPreview?.minimumOrderValue ?? MINIMUM_ORDER_VALUE,
+  );
+  const isBelowMinOrder = eligibleOrderAmount < effectiveMinOrderValue;
+  const minOrderRemaining = Math.max(0, effectiveMinOrderValue - eligibleOrderAmount);
 
   /**
    * @typedef {Object} AddressInfo
@@ -655,6 +659,94 @@ const CheckoutPage = () => {
   };
 
   // Live Location detect inside Add Address Modal
+  const [addressSuggestions, setAddressSuggestions] = useState([]);
+  const [showAddressSuggestions, setShowAddressSuggestions] = useState(false);
+  const addressAutocompleteRef = useRef(null);
+  const addressGeocoderRef = useRef(null);
+
+  useEffect(() => {
+    const query = (addAddressForm.address || "").trim();
+    if (!isAddAddressOpen || query.length < 3 || !showAddressSuggestions) {
+      setAddressSuggestions([]);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
+        if (!apiKey) return;
+        await loadGoogleMaps(apiKey);
+        if (!window.google?.maps?.places || cancelled) return;
+
+        if (!addressAutocompleteRef.current) {
+          addressAutocompleteRef.current = new window.google.maps.places.AutocompleteService();
+        }
+        if (!addressGeocoderRef.current) {
+          addressGeocoderRef.current = new window.google.maps.Geocoder();
+        }
+
+        addressAutocompleteRef.current.getPlacePredictions(
+          { input: query, componentRestrictions: { country: "in" } },
+          (predictions, status) => {
+            if (cancelled) return;
+            if (status === window.google.maps.places.PlacesServiceStatus.OK && Array.isArray(predictions)) {
+              setAddressSuggestions(predictions.slice(0, 5));
+            } else {
+              setAddressSuggestions([]);
+            }
+          },
+        );
+      } catch {
+        if (!cancelled) setAddressSuggestions([]);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [addAddressForm.address, isAddAddressOpen, showAddressSuggestions]);
+
+  const handleSelectAddressSuggestion = (prediction) => {
+    setShowAddressSuggestions(false);
+    setAddressSuggestions([]);
+    if (!addressGeocoderRef.current || !prediction?.place_id) {
+      setAddAddressForm((p) => ({ ...p, address: prediction?.description || p.address }));
+      return;
+    }
+
+    addressGeocoderRef.current.geocode({ placeId: prediction.place_id }, (results, status) => {
+      const top = results?.[0];
+      if (status !== "OK" || !top) {
+        setAddAddressForm((p) => ({ ...p, address: prediction.description || p.address }));
+        return;
+      }
+
+      const components = top.address_components || [];
+      const findComp = (types) =>
+        components.find((c) => types.some((t) => c.types?.includes(t)))?.long_name || "";
+
+      const city = findComp(["locality", "administrative_area_level_3", "administrative_area_level_2"]);
+      const state = findComp(["administrative_area_level_1"]);
+      const pincode = findComp(["postal_code"]);
+      const lat = top.geometry?.location?.lat?.();
+      const lng = top.geometry?.location?.lng?.();
+
+      setAddAddressForm((prev) => ({
+        ...prev,
+        address: prediction.description || top.formatted_address || prev.address,
+        city: city || prev.city,
+        state: state || prev.state,
+        pincode: pincode || prev.pincode,
+        location:
+          typeof lat === "number" && typeof lng === "number"
+            ? { lat, lng }
+            : prev.location,
+      }));
+    });
+  };
+
   const handleUseLiveLocationForAdd = async () => {
     const result = await refreshLocation();
     if (result?.ok && result.location) {
@@ -1291,7 +1383,7 @@ const CheckoutPage = () => {
     }
 
     if (isBelowMinOrder) {
-      showToast(`Minimum order value is ₹${MINIMUM_ORDER_VALUE}. Add ₹${minOrderRemaining} more to place your order.`, "error");
+      showToast(`Minimum order value is ₹${effectiveMinOrderValue}. Add ₹${minOrderRemaining} more to place your order.`, "error");
       return;
     }
 
@@ -1717,7 +1809,7 @@ const CheckoutPage = () => {
                     Add ₹{minOrderRemaining} more to Order
                   </button>
                   <span className="text-[11px] text-amber-700 font-bold text-center">
-                    Minimum order value is ₹{MINIMUM_ORDER_VALUE}. Add ₹{minOrderRemaining} more to continue.
+                    Minimum order value is ₹{effectiveMinOrderValue}. Add ₹{minOrderRemaining} more to continue.
                   </span>
                 </div>
               ) : (
@@ -1770,7 +1862,7 @@ const CheckoutPage = () => {
                 Add ₹{minOrderRemaining} more to Order
               </button>
               <span className="text-[11px] text-amber-700 font-bold text-center">
-                Minimum order value is ₹{MINIMUM_ORDER_VALUE}. Add ₹{minOrderRemaining} more to continue.
+                Minimum order value is ₹{effectiveMinOrderValue}. Add ₹{minOrderRemaining} more to continue.
               </span>
             </div>
           ) : (
@@ -1961,16 +2053,36 @@ const CheckoutPage = () => {
             </div>
 
             {/* Complete Address */}
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 relative">
               <Label className="text-xs font-semibold text-slate-700">
                 Flat, House No., Building, Street*
               </Label>
               <Input
                 value={addAddressForm.address}
-                onChange={(e) => setAddAddressForm((p) => ({ ...p, address: e.target.value }))}
+                onChange={(e) => {
+                  setAddAddressForm((p) => ({ ...p, address: e.target.value }));
+                  setShowAddressSuggestions(true);
+                }}
+                onFocus={() => setShowAddressSuggestions(true)}
                 placeholder="e.g. Flat 302, Maple Heights, Main Road"
+                autoComplete="off"
                 className="h-11 rounded-xl"
               />
+              {showAddressSuggestions && addressSuggestions.length > 0 && (
+                <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white border border-slate-200 rounded-xl shadow-lg max-h-48 overflow-y-auto">
+                  {addressSuggestions.map((s) => (
+                    <button
+                      key={s.place_id}
+                      type="button"
+                      onClick={() => handleSelectAddressSuggestion(s)}
+                      className="w-full text-left px-3 py-2.5 text-xs text-slate-700 hover:bg-slate-50 border-b border-slate-100 last:border-b-0 flex items-start gap-2"
+                    >
+                      <MapPin size={14} className="text-primary shrink-0 mt-0.5" />
+                      <span className="line-clamp-2">{s.description}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Landmark */}

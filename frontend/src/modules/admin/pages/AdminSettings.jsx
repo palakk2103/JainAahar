@@ -21,6 +21,8 @@ import {
     Youtube,
     Loader2,
     X,
+    Truck,
+    Plus,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useToast } from '@shared/components/ui/Toast';
@@ -90,6 +92,24 @@ const AdminSettings = () => {
             videoUrl: '',
             isVisible: false,
         },
+        deliveryControl: {
+            orderAcceptanceMode: 'all_india',
+            allowedCities: ['shivpuri', 'karera'],
+            allowedPincodePrefixes: ['473'],
+            shiprocketMode: 'city_wise',
+            shivpuriRadiusKm: 7,
+            shivpuriMinOrderValue: 149,
+            panIndiaMinOrderValue: 499,
+            shivpuriOwnDelivery: true,
+            indoreNoRadiusLimit: true,
+            cityDeliveryRules: [
+                {
+                    city: 'shivpuri',
+                    pincodePrefixes: ['473'],
+                    mode: 'own_delivery',
+                },
+            ],
+        },
     };
     const [settings, setSettings] = useState(defaultSettings);
 
@@ -112,6 +132,19 @@ const AdminSettings = () => {
                         homeVideoBanner: {
                             ...prev.homeVideoBanner,
                             ...(data.homeVideoBanner || {}),
+                        },
+                        deliveryControl: {
+                            ...prev.deliveryControl,
+                            ...(data.deliveryControl || {}),
+                            allowedCities: Array.isArray(data.deliveryControl?.allowedCities)
+                                ? data.deliveryControl.allowedCities
+                                : prev.deliveryControl.allowedCities,
+                            allowedPincodePrefixes: Array.isArray(data.deliveryControl?.allowedPincodePrefixes)
+                                ? data.deliveryControl.allowedPincodePrefixes
+                                : prev.deliveryControl.allowedPincodePrefixes,
+                            cityDeliveryRules: Array.isArray(data.deliveryControl?.cityDeliveryRules)
+                                ? data.deliveryControl.cityDeliveryRules
+                                : prev.deliveryControl.cityDeliveryRules,
                         },
                     }));
                 }
@@ -308,6 +341,7 @@ const AdminSettings = () => {
         { id: 'seo', label: 'SEO & Meta', icon: Search },
         { id: 'categoriesBanner', label: 'Categories Banner', icon: Smartphone },
         { id: 'homeVideoBanner', label: 'Video Banner', icon: Youtube },
+        { id: 'deliveryControl', label: 'Delivery & Shiprocket', icon: Truck },
     ];
 
     return (
@@ -946,6 +980,391 @@ const AdminSettings = () => {
                                         <p className="text-[10px] text-slate-400 font-semibold uppercase text-center">
                                             Video successfully uploaded
                                         </p>
+                                    )}
+                                </div>
+                            </div>
+                        </Card>
+                    )}
+
+                    {/* Delivery & Shiprocket Control Tab */}
+                    {!isLoading && activeTab === 'deliveryControl' && (
+                        <Card className="border-none shadow-xl ring-1 ring-slate-100 bg-white rounded-xl overflow-hidden">
+                            <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+                                <div className="flex items-center gap-3">
+                                    <div className="p-2.5 bg-brand-50 text-brand-600 rounded-xl">
+                                        <Truck className="h-5 w-5" />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-lg font-bold text-slate-900">Delivery & Shiprocket Control</h3>
+                                        <p className="text-xs text-slate-500">Control serviceable cities and switch between Own Delivery and Shiprocket.</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="p-6 space-y-8">
+                                {/* 0. Shivpuri Zone & Pan-India Dynamic Rules */}
+                                <div className="space-y-4">
+                                    <div>
+                                        <h4 className="text-sm font-bold text-slate-900">1. Warehouse Zones, Radius & Minimum Order</h4>
+                                        <p className="text-xs text-slate-500">
+                                            Configure Shivpuri warehouse radius, zone-wise minimum order values, and Indore Pan-India fallback.
+                                        </p>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                                        <div>
+                                            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                                Shivpuri Warehouse Radius (km)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                value={settings.deliveryControl?.shivpuriRadiusKm ?? 7}
+                                                onChange={(e) =>
+                                                    setSettings((prev) => ({
+                                                        ...prev,
+                                                        deliveryControl: {
+                                                            ...(prev.deliveryControl || {}),
+                                                            shivpuriRadiusKm: Math.max(0, Number(e.target.value || 0)),
+                                                        },
+                                                    }))
+                                                }
+                                                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm font-semibold"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                                Shivpuri Min Order (₹)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                value={settings.deliveryControl?.shivpuriMinOrderValue ?? 149}
+                                                onChange={(e) =>
+                                                    setSettings((prev) => ({
+                                                        ...prev,
+                                                        deliveryControl: {
+                                                            ...(prev.deliveryControl || {}),
+                                                            shivpuriMinOrderValue: Math.max(0, Number(e.target.value || 0)),
+                                                        },
+                                                    }))
+                                                }
+                                                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm font-semibold"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                                Indore & Pan-India Min Order (₹)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                value={settings.deliveryControl?.panIndiaMinOrderValue ?? 499}
+                                                onChange={(e) =>
+                                                    setSettings((prev) => ({
+                                                        ...prev,
+                                                        deliveryControl: {
+                                                            ...(prev.deliveryControl || {}),
+                                                            panIndiaMinOrderValue: Math.max(0, Number(e.target.value || 0)),
+                                                        },
+                                                    }))
+                                                }
+                                                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm font-semibold"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-white cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={settings.deliveryControl?.shivpuriOwnDelivery !== false}
+                                                onChange={(e) =>
+                                                    setSettings((prev) => ({
+                                                        ...prev,
+                                                        deliveryControl: {
+                                                            ...(prev.deliveryControl || {}),
+                                                            shivpuriOwnDelivery: e.target.checked,
+                                                        },
+                                                    }))
+                                                }
+                                                className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                                            />
+                                            <div>
+                                                <div className="text-xs font-bold text-slate-900">Shivpuri Own Delivery (No Shiprocket)</div>
+                                                <div className="text-[11px] text-slate-500">Orders within Shivpuri radius are delivered manually without Shiprocket.</div>
+                                            </div>
+                                        </label>
+
+                                        <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-white cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={settings.deliveryControl?.indoreNoRadiusLimit !== false}
+                                                onChange={(e) =>
+                                                    setSettings((prev) => ({
+                                                        ...prev,
+                                                        deliveryControl: {
+                                                            ...(prev.deliveryControl || {}),
+                                                            indoreNoRadiusLimit: e.target.checked,
+                                                        },
+                                                    }))
+                                                }
+                                                className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                                            />
+                                            <div>
+                                                <div className="text-xs font-bold text-slate-900">Indore Warehouse Pan-India (No Radius Limit)</div>
+                                                <div className="text-[11px] text-slate-500">Indore + all other Pan-India orders route to Indore warehouse and dispatch via Shiprocket.</div>
+                                            </div>
+                                        </label>
+                                    </div>
+                                </div>
+
+                                {/* 1. Order Acceptance Mode */}
+                                <div className="space-y-4 border-t border-slate-100 pt-6">
+                                    <div>
+                                        <h4 className="text-sm font-bold text-slate-900">2. Order Acceptance Scope</h4>
+                                        <p className="text-xs text-slate-500">Choose whether orders are accepted only from selected cities/pincodes or all over India.</p>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        {[
+                                            {
+                                                value: 'selected_cities',
+                                                title: 'Selected Cities / Pincodes Only',
+                                                desc: 'Restrict checkout to specific cities/pincodes (e.g., Shivpuri 473xxx).',
+                                            },
+                                            {
+                                                value: 'all_india',
+                                                title: 'All Over India',
+                                                desc: 'Accept orders from any serviceable pincode across India.',
+                                            },
+                                        ].map((opt) => (
+                                            <button
+                                                key={opt.value}
+                                                type="button"
+                                                onClick={() =>
+                                                    setSettings((prev) => ({
+                                                        ...prev,
+                                                        deliveryControl: {
+                                                            ...(prev.deliveryControl || {}),
+                                                            orderAcceptanceMode: opt.value,
+                                                        },
+                                                    }))
+                                                }
+                                                className={cn(
+                                                    'p-4 rounded-xl border text-left transition-all',
+                                                    settings.deliveryControl?.orderAcceptanceMode === opt.value
+                                                        ? 'border-brand-500 bg-brand-50/50 ring-1 ring-brand-500'
+                                                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                                                )}
+                                            >
+                                                <div className="text-sm font-bold text-slate-900">{opt.title}</div>
+                                                <div className="text-xs text-slate-500 mt-1">{opt.desc}</div>
+                                            </button>
+                                        ))}
+                                    </div>
+
+                                    {settings.deliveryControl?.orderAcceptanceMode === 'selected_cities' && (
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                                    Allowed Cities (comma-separated)
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    value={(settings.deliveryControl?.allowedCities || []).join(', ')}
+                                                    onChange={(e) => {
+                                                        const cities = e.target.value
+                                                            .split(',')
+                                                            .map((s) => s.trim().toLowerCase())
+                                                            .filter(Boolean);
+                                                        setSettings((prev) => ({
+                                                            ...prev,
+                                                            deliveryControl: {
+                                                                ...(prev.deliveryControl || {}),
+                                                                allowedCities: cities,
+                                                            },
+                                                        }));
+                                                    }}
+                                                    placeholder="shivpuri, karera"
+                                                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                                    Allowed Pincode Prefixes (comma-separated)
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    value={(settings.deliveryControl?.allowedPincodePrefixes || []).join(', ')}
+                                                    onChange={(e) => {
+                                                        const prefixes = e.target.value
+                                                            .split(',')
+                                                            .map((s) => s.trim())
+                                                            .filter(Boolean);
+                                                        setSettings((prev) => ({
+                                                            ...prev,
+                                                            deliveryControl: {
+                                                                ...(prev.deliveryControl || {}),
+                                                                allowedPincodePrefixes: prefixes,
+                                                            },
+                                                        }));
+                                                    }}
+                                                    placeholder="473"
+                                                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm"
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* 2. Shiprocket Dispatch Mode */}
+                                <div className="space-y-4 border-t border-slate-100 pt-6">
+                                    <div>
+                                        <h4 className="text-sm font-bold text-slate-900">3. Shiprocket Dispatch Mode</h4>
+                                        <p className="text-xs text-slate-500">Choose whether all cities go through Shiprocket or follow city-wise Own Delivery vs Shiprocket rules.</p>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        {[
+                                            {
+                                                value: 'city_wise',
+                                                title: 'City-wise Delivery Rules',
+                                                desc: 'Use Own Delivery (no Shiprocket) or Shiprocket per city.',
+                                            },
+                                            {
+                                                value: 'all_over',
+                                                title: 'All Over Shiprocket',
+                                                desc: 'Send all Ready-to-Ship orders automatically to Shiprocket.',
+                                            },
+                                        ].map((opt) => (
+                                            <button
+                                                key={opt.value}
+                                                type="button"
+                                                onClick={() =>
+                                                    setSettings((prev) => ({
+                                                        ...prev,
+                                                        deliveryControl: {
+                                                            ...(prev.deliveryControl || {}),
+                                                            shiprocketMode: opt.value,
+                                                        },
+                                                    }))
+                                                }
+                                                className={cn(
+                                                    'p-4 rounded-xl border text-left transition-all',
+                                                    settings.deliveryControl?.shiprocketMode === opt.value
+                                                        ? 'border-brand-500 bg-brand-50/50 ring-1 ring-brand-500'
+                                                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                                                )}
+                                            >
+                                                <div className="text-sm font-bold text-slate-900">{opt.title}</div>
+                                                <div className="text-xs text-slate-500 mt-1">{opt.desc}</div>
+                                            </button>
+                                        ))}
+                                    </div>
+
+                                    {settings.deliveryControl?.shiprocketMode === 'city_wise' && (
+                                        <div className="space-y-3 pt-2">
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                                                    City Delivery Rules (Other cities default to Shiprocket)
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setSettings((prev) => ({
+                                                            ...prev,
+                                                            deliveryControl: {
+                                                                ...(prev.deliveryControl || {}),
+                                                                cityDeliveryRules: [
+                                                                    ...(prev.deliveryControl?.cityDeliveryRules || []),
+                                                                    { city: '', pincodePrefixes: [], mode: 'own_delivery' },
+                                                                ],
+                                                            },
+                                                        }))
+                                                    }
+                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800"
+                                                >
+                                                    <Plus className="h-3.5 w-3.5" /> Add City Rule
+                                                </button>
+                                            </div>
+
+                                            <div className="space-y-2">
+                                                {(settings.deliveryControl?.cityDeliveryRules || []).map((rule, idx) => (
+                                                    <div
+                                                        key={idx}
+                                                        className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center bg-slate-50 p-3 rounded-xl border border-slate-200"
+                                                    >
+                                                        <div className="sm:col-span-4">
+                                                            <input
+                                                                type="text"
+                                                                value={rule.city || ''}
+                                                                onChange={(e) => {
+                                                                    const rules = [...(settings.deliveryControl?.cityDeliveryRules || [])];
+                                                                    rules[idx] = { ...rules[idx], city: e.target.value.toLowerCase() };
+                                                                    setSettings((prev) => ({
+                                                                        ...prev,
+                                                                        deliveryControl: { ...(prev.deliveryControl || {}), cityDeliveryRules: rules },
+                                                                    }));
+                                                                }}
+                                                                placeholder="City (e.g. shivpuri)"
+                                                                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm"
+                                                            />
+                                                        </div>
+                                                        <div className="sm:col-span-3">
+                                                            <input
+                                                                type="text"
+                                                                value={(rule.pincodePrefixes || []).join(', ')}
+                                                                onChange={(e) => {
+                                                                    const prefixes = e.target.value
+                                                                        .split(',')
+                                                                        .map((s) => s.trim())
+                                                                        .filter(Boolean);
+                                                                    const rules = [...(settings.deliveryControl?.cityDeliveryRules || [])];
+                                                                    rules[idx] = { ...rules[idx], pincodePrefixes: prefixes };
+                                                                    setSettings((prev) => ({
+                                                                        ...prev,
+                                                                        deliveryControl: { ...(prev.deliveryControl || {}), cityDeliveryRules: rules },
+                                                                    }));
+                                                                }}
+                                                                placeholder="Prefixes (e.g. 473)"
+                                                                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm"
+                                                            />
+                                                        </div>
+                                                        <div className="sm:col-span-4">
+                                                            <select
+                                                                value={rule.mode || 'own_delivery'}
+                                                                onChange={(e) => {
+                                                                    const rules = [...(settings.deliveryControl?.cityDeliveryRules || [])];
+                                                                    rules[idx] = { ...rules[idx], mode: e.target.value };
+                                                                    setSettings((prev) => ({
+                                                                        ...prev,
+                                                                        deliveryControl: { ...(prev.deliveryControl || {}), cityDeliveryRules: rules },
+                                                                    }));
+                                                                }}
+                                                                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm font-medium"
+                                                            >
+                                                                <option value="own_delivery">Own Delivery (No Shiprocket)</option>
+                                                                <option value="shiprocket">Shiprocket</option>
+                                                            </select>
+                                                        </div>
+                                                        <div className="sm:col-span-1 flex justify-end">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    const rules = (settings.deliveryControl?.cityDeliveryRules || []).filter((_, i) => i !== idx);
+                                                                    setSettings((prev) => ({
+                                                                        ...prev,
+                                                                        deliveryControl: { ...(prev.deliveryControl || {}), cityDeliveryRules: rules },
+                                                                    }));
+                                                                }}
+                                                                className="p-2 text-rose-500 hover:bg-rose-50 rounded-lg"
+                                                                title="Remove rule"
+                                                            >
+                                                                <X className="h-4 w-4" />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
                                     )}
                                 </div>
                             </div>

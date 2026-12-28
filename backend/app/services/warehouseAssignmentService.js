@@ -10,6 +10,12 @@ import {
   releaseWarehouseStockReservation,
 } from "./warehouseInventoryService.js";
 import { distanceMeters } from "../utils/geoUtils.js";
+import {
+  getDeliveryControlSettings,
+  isIndoreWarehouse,
+  isShivpuriWarehouse,
+  resolveZoneForAddress,
+} from "./deliveryControlService.js";
 import { emitNotificationEvent } from "../modules/notifications/notification.emitter.js";
 import { NOTIFICATION_EVENTS } from "../modules/notifications/notification.constants.js";
 import * as logger from "./logger.js";
@@ -63,10 +69,20 @@ export async function evaluateWarehousesForOrder(order) {
 
   const customerCoords = extractCoords(order.address?.location);
 
-  const warehouses = await Warehouse.find({
-    isActive: true,
-    isVerified: true,
-  }).lean();
+  const [warehouses, deliveryControl] = await Promise.all([
+    Warehouse.find({
+      isActive: true,
+      isVerified: true,
+    }).lean(),
+    getDeliveryControlSettings(),
+  ]);
+
+  const shivpuriWh = warehouses.find(isShivpuriWarehouse) || null;
+  const zoneInfo = await resolveZoneForAddress({
+    address: order.address,
+    deliveryControl,
+    shivpuriWarehouse: shivpuriWh,
+  });
 
   const evaluations = [];
 
@@ -74,6 +90,8 @@ export async function evaluateWarehousesForOrder(order) {
     const whCoords = extractCoords(wh.location);
     let distanceKm = null;
     let withinServiceRadius = true;
+    const isShivpuri = isShivpuriWarehouse(wh);
+    const isIndore = isIndoreWarehouse(wh);
 
     if (customerCoords && whCoords) {
       const meters = distanceMeters(
@@ -84,10 +102,21 @@ export async function evaluateWarehousesForOrder(order) {
       );
       distanceKm = Math.round((meters / 1000) * 10) / 10;
 
-      const maxRadiusKm = Number(wh.serviceRadius || 50);
-      if (distanceKm > maxRadiusKm) {
-        withinServiceRadius = false;
+      if (isShivpuri) {
+        const maxRadiusKm = Number(deliveryControl.shivpuriRadiusKm ?? wh.serviceRadius ?? 7);
+        if (maxRadiusKm <= 0 || distanceKm > maxRadiusKm) {
+          withinServiceRadius = false;
+        }
+      } else if (isIndore && deliveryControl.indoreNoRadiusLimit !== false) {
+        withinServiceRadius = true;
+      } else {
+        const maxRadiusKm = Number(wh.serviceRadius || 50);
+        if (distanceKm > maxRadiusKm) {
+          withinServiceRadius = false;
+        }
       }
+    } else if (isShivpuri && zoneInfo.targetWarehouse !== "shivpuri") {
+      withinServiceRadius = false;
     }
 
     // Check stock for all items
@@ -134,6 +163,9 @@ export async function evaluateWarehousesForOrder(order) {
       address: wh.address || "",
       distanceKm,
       withinServiceRadius,
+      isPreferredHub:
+        (zoneInfo.targetWarehouse === "shivpuri" && isShivpuri) ||
+        (zoneInfo.targetWarehouse === "indore" && isIndore),
       hasAllStock,
       stockFulfillmentPercent,
       itemStockBreakdown,
@@ -143,9 +175,10 @@ export async function evaluateWarehousesForOrder(order) {
   }
 
   // Sort candidate rank:
-  // 1. Has 100% stock & within radius (nearest first)
-  // 2. Has 100% stock outside radius (nearest first)
-  // 3. Partial stock (highest fulfillment % first)
+  // 1. Has 100% stock & matches preferred zone hub (Shivpuri within radius OR Indore for Pan-India)
+  // 2. Has 100% stock & within radius (nearest first)
+  // 3. Has 100% stock outside radius (nearest first)
+  // 4. Partial stock (highest fulfillment % first)
   evaluations.sort((a, b) => {
     if (a.hasAllStock && !b.hasAllStock) return -1;
     if (!a.hasAllStock && b.hasAllStock) return 1;
@@ -153,6 +186,8 @@ export async function evaluateWarehousesForOrder(order) {
     if (a.hasAllStock && b.hasAllStock) {
       if (a.withinServiceRadius && !b.withinServiceRadius) return -1;
       if (!a.withinServiceRadius && b.withinServiceRadius) return 1;
+      if (a.isPreferredHub && !b.isPreferredHub) return -1;
+      if (!a.isPreferredHub && b.isPreferredHub) return 1;
       if (a.distanceKm != null && b.distanceKm != null) {
         return a.distanceKm - b.distanceKm;
       }

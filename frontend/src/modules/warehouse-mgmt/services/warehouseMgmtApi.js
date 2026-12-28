@@ -397,6 +397,7 @@ export const warehouseMgmtApi = {
         shiprocketOrderId: f.shiprocketOrderId || "",
         courierName: f.courierName || (f.awbCode ? "Shiprocket" : ""),
         trackingUrl: f.trackingUrl || (f.awbCode ? `https://shiprocket.co/tracking/${f.awbCode}` : ""),
+        deliveryMode: f.deliveryMode || "shiprocket",
         items: (f.items || []).map((it) => ({
           productId: it.product?._id || it.product,
           name: it.name || it.product?.name || it.product?.title || "Product",

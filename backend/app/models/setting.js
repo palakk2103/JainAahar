@@ -238,6 +238,69 @@ const settingSchema = new mongoose.Schema(
                 default: false,
             },
         },
+        deliveryControl: {
+            orderAcceptanceMode: {
+                type: String,
+                enum: ["all_india", "selected_cities"],
+                default: "all_india",
+            },
+            allowedCities: {
+                type: [String],
+                default: ["shivpuri", "karera"],
+            },
+            allowedPincodePrefixes: {
+                type: [String],
+                default: ["473"],
+            },
+            shiprocketMode: {
+                type: String,
+                enum: ["all_over", "city_wise"],
+                default: "city_wise",
+            },
+            shivpuriRadiusKm: {
+                type: Number,
+                default: 7,
+                min: 0,
+            },
+            shivpuriMinOrderValue: {
+                type: Number,
+                default: 149,
+                min: 0,
+            },
+            panIndiaMinOrderValue: {
+                type: Number,
+                default: 499,
+                min: 0,
+            },
+            shivpuriOwnDelivery: {
+                type: Boolean,
+                default: true,
+            },
+            indoreNoRadiusLimit: {
+                type: Boolean,
+                default: true,
+            },
+            cityDeliveryRules: {
+                type: [
+                    {
+                        city: { type: String, trim: true, lowercase: true },
+                        pincodePrefixes: { type: [String], default: [] },
+                        mode: {
+                            type: String,
+                            enum: ["own_delivery", "shiprocket"],
+                            default: "own_delivery",
+                        },
+                    },
+                ],
+                default: [
+                    {
+                        city: "shivpuri",
+                        pincodePrefixes: ["473"],
+                        mode: "own_delivery",
+                    },
+                ],
+            },
+        },
     },
     {
         timestamps: true,

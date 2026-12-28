@@ -130,10 +130,11 @@ export const Fulfillment = () => {
     }
   };
 
-  const handleMarkShipped = async (fulfillmentId, awbCode = "") => {
+  const handleMarkShipped = async (fulfillmentId, awbCode = "", isOwnDelivery = false) => {
     try {
       const res = await warehouseMgmtApi.updateFulfillmentStatus(fulfillmentId, "mark-shipped", {
         awbCode,
+        ...(isOwnDelivery ? { courierName: "Own Delivery" } : {}),
       });
       if (res.data?.success !== false) {
         toast.success("Order marked as Dispatched / Shipped!");
@@ -143,6 +144,20 @@ export const Fulfillment = () => {
       }
     } catch (err) {
       toast.error("Failed to mark shipped");
+    }
+  };
+
+  const handleMarkCompleted = async (fulfillmentId) => {
+    try {
+      const res = await warehouseMgmtApi.updateFulfillmentStatus(fulfillmentId, "mark-completed");
+      if (res.data?.success !== false) {
+        toast.success("Order marked as Delivered / Completed!");
+        fetchOrders();
+      } else {
+        toast.error(res.data?.message || "Failed to mark delivered");
+      }
+    } catch (err) {
+      toast.error("Failed to mark delivered");
     }
   };
 
@@ -499,7 +514,11 @@ export const Fulfillment = () => {
                     <span className="font-bold text-emerald-700">Committed & Deducted</span>
                   </div>
 
-                  {ord.awbCode ? (
+                  {ord.deliveryMode === "own_delivery" ? (
+                    <div className="pt-1.5 border-t border-emerald-200 text-emerald-800 font-semibold">
+                      🚚 Own Delivery Mode (Shiprocket skipped — deliver manually)
+                    </div>
+                  ) : ord.awbCode ? (
                     <div className="pt-2 border-t border-emerald-200 flex items-center justify-between">
                       <span className="font-semibold text-purple-900">Shiprocket AWB:</span>
                       <a
@@ -519,7 +538,7 @@ export const Fulfillment = () => {
                 </div>
 
                 <div className="pt-2 flex justify-end gap-2 flex-wrap">
-                  {!ord.awbCode ? (
+                  {ord.deliveryMode !== "own_delivery" && !ord.awbCode ? (
                     <button
                       onClick={() => handleShiprocketCreate(ord.id)}
                       className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 transition-all"
@@ -529,10 +548,19 @@ export const Fulfillment = () => {
                   ) : null}
 
                   <button
-                    onClick={() => handleMarkShipped(ord.id, ord.awbCode)}
+                    onClick={() =>
+                      handleMarkShipped(
+                        ord.id,
+                        ord.awbCode,
+                        ord.deliveryMode === "own_delivery",
+                      )
+                    }
                     className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 transition-all"
                   >
-                    <Send size={14} /> Handover to Courier (Mark Shipped)
+                    <Send size={14} />{" "}
+                    {ord.deliveryMode === "own_delivery"
+                      ? "Out for Delivery (Own Delivery)"
+                      : "Handover to Courier (Mark Shipped)"}
                   </button>
                 </div>
               </Card>
@@ -581,6 +609,15 @@ export const Fulfillment = () => {
                       </a>
                     </div>
                   )}
+                </div>
+
+                <div className="pt-2 flex justify-end">
+                  <button
+                    onClick={() => handleMarkCompleted(ord.id)}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 transition-all"
+                  >
+                    <Check size={14} /> Mark Delivered (Completed)
+                  </button>
                 </div>
               </Card>
             ))

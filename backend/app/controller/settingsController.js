@@ -52,6 +52,7 @@ const ALLOWED_KEYS = [
   "productApproval",
   "categoriesBanner",
   "homeVideoBanner",
+  "deliveryControl",
 ];
 
 function flattenForMongoSet(prefix, value, target) {
@@ -141,6 +142,25 @@ const updateSettingsSchema = Joi.object({
     videoUrl: Joi.string().allow("").max(2000),
     isVisible: Joi.boolean(),
   }).unknown(false),
+  deliveryControl: Joi.object({
+    orderAcceptanceMode: Joi.string().valid("all_india", "selected_cities"),
+    allowedCities: Joi.array().items(Joi.string().trim().lowercase().max(100)),
+    allowedPincodePrefixes: Joi.array().items(Joi.string().trim().max(10)),
+    shiprocketMode: Joi.string().valid("all_over", "city_wise"),
+    shivpuriRadiusKm: Joi.number().min(0).max(500),
+    shivpuriMinOrderValue: Joi.number().min(0).max(100000),
+    panIndiaMinOrderValue: Joi.number().min(0).max(100000),
+    shivpuriOwnDelivery: Joi.boolean(),
+    indoreNoRadiusLimit: Joi.boolean(),
+    cityDeliveryRules: Joi.array().items(
+      Joi.object({
+        _id: Joi.any().strip(),
+        city: Joi.string().allow("").trim().lowercase().max(100).required(),
+        pincodePrefixes: Joi.array().items(Joi.string().trim().max(10)).default([]),
+        mode: Joi.string().valid("own_delivery", "shiprocket").required(),
+      }).unknown(false),
+    ),
+  }).unknown(false),
 }).unknown(false);
 
 /**
@@ -161,7 +181,7 @@ export const getPublicSettings = async (req, res) => {
       async () => {
         const existing = await Setting.findOne(filter)
           .select(
-            "appName supportEmail supportPhone currencySymbol currencyCode timezone logoUrl faviconUrl primaryColor secondaryColor returnDeliveryCommission deliveryPricingMode pricingMode customerBaseDeliveryFee riderBasePayout baseDeliveryCharge baseDistanceCapacityKm incrementalKmSurcharge deliveryPartnerRatePerKm fleetCommissionRatePerKm fixedDeliveryFee handlingFeeStrategy codEnabled onlineEnabled lowStockAlertsEnabled productApproval categoriesBanner homeVideoBanner createdAt",
+            "appName supportEmail supportPhone currencySymbol currencyCode timezone logoUrl faviconUrl primaryColor secondaryColor returnDeliveryCommission deliveryPricingMode pricingMode customerBaseDeliveryFee riderBasePayout baseDeliveryCharge baseDistanceCapacityKm incrementalKmSurcharge deliveryPartnerRatePerKm fleetCommissionRatePerKm fixedDeliveryFee handlingFeeStrategy codEnabled onlineEnabled lowStockAlertsEnabled productApproval categoriesBanner homeVideoBanner deliveryControl createdAt",
           )
           .lean();
         return existing || null;

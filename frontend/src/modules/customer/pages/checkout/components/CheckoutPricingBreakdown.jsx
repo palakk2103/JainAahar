@@ -43,10 +43,13 @@ function CheckoutPricingBreakdown({
   const tipAmount = pricingPreview?.tipTotal || selectedTip || 0;
   const taxAmount = pricingPreview?.taxTotal || 0;
 
+  const effectiveMinOrderValue = Number(
+    pricingPreview?.minimumOrderValue ?? MINIMUM_ORDER_VALUE,
+  );
   const eligibleSubtotal = Number(pricingPreview?.productSubtotal ?? cartTotal ?? 0);
-  const isBelowMinOrder = eligibleSubtotal < MINIMUM_ORDER_VALUE;
-  const remainingMinOrder = Math.max(0, MINIMUM_ORDER_VALUE - eligibleSubtotal);
-  const minOrderProgress = Math.min(100, Math.max(0, Math.round((eligibleSubtotal / MINIMUM_ORDER_VALUE) * 100)));
+  const isBelowMinOrder = eligibleSubtotal < effectiveMinOrderValue;
+  const remainingMinOrder = Math.max(0, effectiveMinOrderValue - eligibleSubtotal);
+  const minOrderProgress = Math.min(100, Math.max(0, Math.round((eligibleSubtotal / (effectiveMinOrderValue || 1)) * 100)));
 
   return (
     <>
@@ -100,8 +103,8 @@ function CheckoutPricingBreakdown({
               animate={{ opacity: 1, y: 0 }}
               className="mx-2 p-3 bg-orange-50/80 rounded-2xl border border-orange-200/80 space-y-2">
               <div className="flex items-center justify-between text-xs font-bold text-orange-950">
-                <span>Minimum Order: ₹{MINIMUM_ORDER_VALUE}</span>
-                <span>₹{eligibleSubtotal} / ₹{MINIMUM_ORDER_VALUE}</span>
+                <span>Minimum Order: ₹{effectiveMinOrderValue}</span>
+                <span>₹{eligibleSubtotal} / ₹{effectiveMinOrderValue}</span>
               </div>
               <div className="w-full bg-orange-200/70 rounded-full h-1.5 overflow-hidden">
                 <div

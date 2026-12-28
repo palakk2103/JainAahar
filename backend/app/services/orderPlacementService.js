@@ -569,18 +569,21 @@ export async function placeOrderAtomic({
       session,
     });
 
-    // Enforce Minimum Order Value (₹499) on server-recalculated eligible productSubtotal
+    // Enforce dynamic Minimum Order Value (₹149 for Shivpuri 7km zone, ₹499 for Indore & Pan-India)
+    const effectiveMinOrderValue = Number(
+      pricingSnapshot.aggregateBreakdown?.minimumOrderValue ?? MINIMUM_ORDER_VALUE,
+    );
     const eligibleOrderAmount = Number(pricingSnapshot.aggregateBreakdown?.productSubtotal || 0);
-    if (eligibleOrderAmount < MINIMUM_ORDER_VALUE) {
-      const remainingAmount = Math.max(0, MINIMUM_ORDER_VALUE - eligibleOrderAmount);
+    if (eligibleOrderAmount < effectiveMinOrderValue) {
+      const remainingAmount = Math.max(0, effectiveMinOrderValue - eligibleOrderAmount);
       const err = new Error(
-        `Minimum order value is ₹${MINIMUM_ORDER_VALUE}. Add ₹${remainingAmount} more to place your order.`,
+        `Minimum order value is ₹${effectiveMinOrderValue}. Add ₹${remainingAmount} more to place your order.`,
       );
       err.statusCode = 400;
       err.code = "MINIMUM_ORDER_VALUE_NOT_MET";
       err.data = {
         code: "MINIMUM_ORDER_VALUE_NOT_MET",
-        minimumOrderValue: MINIMUM_ORDER_VALUE,
+        minimumOrderValue: effectiveMinOrderValue,
         currentOrderValue: eligibleOrderAmount,
         remainingAmount,
       };

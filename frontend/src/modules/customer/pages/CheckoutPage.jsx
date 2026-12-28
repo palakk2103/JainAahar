@@ -1044,6 +1044,11 @@ const CheckoutPage = () => {
       return;
     }
 
+    const addressChanged =
+      address !== (currentAddress?.address || "") ||
+      editCity.toLowerCase() !== String(currentAddress?.city || "").toLowerCase() ||
+      pinFromText !== String(currentAddress?.pincode || "");
+
     const updated = {
       ...currentAddress,
       ...editAddressForm,
@@ -1053,6 +1058,7 @@ const CheckoutPage = () => {
       landmark,
       city: editCity,
       pincode: pinFromText,
+      ...(addressChanged ? { location: null, placeId: null, formattedAddress: null } : {}),
     };
 
     // INSTANT UI UPDATE

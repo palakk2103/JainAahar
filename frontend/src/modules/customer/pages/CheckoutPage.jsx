@@ -661,6 +661,8 @@ const CheckoutPage = () => {
   // Live Location detect inside Add Address Modal
   const [addressSuggestions, setAddressSuggestions] = useState([]);
   const [showAddressSuggestions, setShowAddressSuggestions] = useState(false);
+  const [editAddressSuggestions, setEditAddressSuggestions] = useState([]);
+  const [showEditAddressSuggestions, setShowEditAddressSuggestions] = useState(false);
   const addressAutocompleteRef = useRef(null);
   const addressGeocoderRef = useRef(null);
 
@@ -707,6 +709,89 @@ const CheckoutPage = () => {
       clearTimeout(timer);
     };
   }, [addAddressForm.address, isAddAddressOpen, showAddressSuggestions]);
+
+  useEffect(() => {
+    const query = (editAddressForm.address || "").trim();
+    if (!isEditAddressOpen || query.length < 3 || !showEditAddressSuggestions) {
+      setEditAddressSuggestions([]);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
+        if (!apiKey) return;
+        await loadGoogleMaps(apiKey);
+        if (!window.google?.maps?.places || cancelled) return;
+
+        if (!addressAutocompleteRef.current) {
+          addressAutocompleteRef.current = new window.google.maps.places.AutocompleteService();
+        }
+        if (!addressGeocoderRef.current) {
+          addressGeocoderRef.current = new window.google.maps.Geocoder();
+        }
+
+        addressAutocompleteRef.current.getPlacePredictions(
+          { input: query, componentRestrictions: { country: "in" } },
+          (predictions, status) => {
+            if (cancelled) return;
+            if (status === window.google.maps.places.PlacesServiceStatus.OK && Array.isArray(predictions)) {
+              setEditAddressSuggestions(predictions.slice(0, 5));
+            } else {
+              setEditAddressSuggestions([]);
+            }
+          },
+        );
+      } catch {
+        if (!cancelled) setEditAddressSuggestions([]);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [editAddressForm.address, isEditAddressOpen, showEditAddressSuggestions]);
+
+  const handleSelectEditAddressSuggestion = (prediction) => {
+    setShowEditAddressSuggestions(false);
+    setEditAddressSuggestions([]);
+    if (!addressGeocoderRef.current || !prediction?.place_id) {
+      setEditAddressForm((p) => ({ ...p, address: prediction?.description || p.address }));
+      return;
+    }
+
+    addressGeocoderRef.current.geocode({ placeId: prediction.place_id }, (results, status) => {
+      const top = results?.[0];
+      if (status !== "OK" || !top) {
+        setEditAddressForm((p) => ({ ...p, address: prediction.description || p.address }));
+        return;
+      }
+
+      const components = top.address_components || [];
+      const findComp = (types) =>
+        components.find((c) => types.some((t) => c.types?.includes(t)))?.long_name || "";
+
+      const city = findComp(["locality", "administrative_area_level_3", "administrative_area_level_2"]);
+      const state = findComp(["administrative_area_level_1"]);
+      const pincode = findComp(["postal_code"]);
+      const lat = top.geometry?.location?.lat?.();
+      const lng = top.geometry?.location?.lng?.();
+
+      setEditAddressForm((prev) => ({
+        ...prev,
+        address: prediction.description || top.formatted_address || prev.address,
+        city: city || prev.city,
+        state: state || prev.state,
+        pincode: pincode || prev.pincode,
+        location:
+          typeof lat === "number" && typeof lng === "number"
+            ? { lat, lng }
+            : prev.location,
+      }));
+    });
+  };
 
   const handleSelectAddressSuggestion = (prediction) => {
     setShowAddressSuggestions(false);
@@ -1048,6 +1133,9 @@ const CheckoutPage = () => {
       address !== (currentAddress?.address || "") ||
       editCity.toLowerCase() !== String(currentAddress?.city || "").toLowerCase() ||
       pinFromText !== String(currentAddress?.pincode || "");
+    const hasNewLocationFromForm =
+      editAddressForm.location &&
+      editAddressForm.location !== currentAddress?.location;
 
     const updated = {
       ...currentAddress,
@@ -1058,7 +1146,7 @@ const CheckoutPage = () => {
       landmark,
       city: editCity,
       pincode: pinFromText,
-      ...(addressChanged ? { location: null, placeId: null, formattedAddress: null } : {}),
+      ...(addressChanged && !hasNewLocationFromForm ? { location: null, placeId: null, formattedAddress: null } : {}),
     };
 
     // INSTANT UI UPDATE
@@ -2217,16 +2305,36 @@ const CheckoutPage = () => {
               </div>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 relative">
               <Label className="text-xs font-semibold text-slate-700">
                 Complete Address*
               </Label>
               <Input
                 value={editAddressForm.address}
-                onChange={(e) => setEditAddressForm((p) => ({ ...p, address: e.target.value }))}
+                onChange={(e) => {
+                  setEditAddressForm((p) => ({ ...p, address: e.target.value }));
+                  setShowEditAddressSuggestions(true);
+                }}
+                onFocus={() => setShowEditAddressSuggestions(true)}
                 placeholder="House, street, area"
+                autoComplete="off"
                 className="h-11 rounded-xl"
               />
+              {showEditAddressSuggestions && editAddressSuggestions.length > 0 && (
+                <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white border border-slate-200 rounded-xl shadow-lg max-h-48 overflow-y-auto">
+                  {editAddressSuggestions.map((s) => (
+                    <button
+                      key={s.place_id}
+                      type="button"
+                      onClick={() => handleSelectEditAddressSuggestion(s)}
+                      className="w-full text-left px-3 py-2.5 text-xs text-slate-700 hover:bg-slate-50 border-b border-slate-100 last:border-b-0 flex items-start gap-2"
+                    >
+                      <MapPin size={14} className="text-primary shrink-0 mt-0.5" />
+                      <span className="line-clamp-2">{s.description}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">

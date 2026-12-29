@@ -7,7 +7,8 @@ const SlideToPay = ({
     amount,
     isLoading = false,
     disabled = false,
-    text = "Slide to Pay"
+    text = "Slide to Pay",
+    processingText = "Processing Order"
 }) => {
     const [isCompleted, setIsCompleted] = useState(false);
     const controls = useAnimation();
@@ -160,7 +161,7 @@ const SlideToPay = ({
                     className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none"
                 >
                     <span className="text-white font-black text-base tracking-wide uppercase flex items-center gap-2">
-                        Processing Order <span className="animate-pulse">...</span>
+                        {processingText} <span className="animate-pulse">...</span>
                     </span>
                 </motion.div>
             )}

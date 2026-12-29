@@ -143,6 +143,7 @@ const CheckoutPage = () => {
   const [showAllCartItems, setShowAllCartItems] = useState(false);
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const [isRedirectingToPayment, setIsRedirectingToPayment] = useState(false);
+  const [showPaymentStep, setShowPaymentStep] = useState(false);
   const [selectedCoupon, setSelectedCoupon] = useState(null);
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [isAddAddressOpen, setIsAddAddressOpen] = useState(false);
@@ -1465,6 +1466,48 @@ const CheckoutPage = () => {
       .catch(() => {});
   }, [cartProductIdKey]);
 
+  const handleProceedToPayment = () => {
+    if (hasOutOfStockItems) {
+      showToast("Please remove out of stock items from your cart before placing your order.", "error");
+      return;
+    }
+
+    if (hasExceededQuantityItems) {
+      showToast("Maximum 10 units of this product can be ordered. Please adjust quantities.", "error");
+      return;
+    }
+
+    if (isBelowMinOrder) {
+      showToast(`Minimum order value is ₹${effectiveMinOrderValue}. Add ₹${minOrderRemaining} more to place your order.`, "error");
+      return;
+    }
+
+    const orderAddress = buildAddressForOrder();
+    if (!orderAddress || !orderAddress.address) {
+      showToast("Please add or select a delivery address first", "error");
+      handleOpenAddAddress();
+      return;
+    }
+
+    const orderCustomerName = (orderAddress.name || "").trim();
+    const orderCustomerPhone = (orderAddress.phone || "").replace(/[^0-9]/g, "");
+
+    if (!orderCustomerName || orderCustomerName.toLowerCase() === "unknown" || orderCustomerName.length < 2) {
+      showToast("Please provide customer name in delivery address", "error");
+      handleOpenEditAddress();
+      return;
+    }
+
+    if (!orderCustomerPhone || orderCustomerPhone.length < 10) {
+      showToast("Please provide a valid 10-digit mobile number in delivery address", "error");
+      handleOpenEditAddress();
+      return;
+    }
+
+    setShowPaymentStep(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const handlePlaceOrder = async () => {
     if (hasOutOfStockItems) {
       showToast("Please remove out of stock items from your cart before placing your order.", "error");
@@ -1746,6 +1789,219 @@ const CheckoutPage = () => {
     );
   }
 
+  // Payment Method Selection Step (dedicated full-screen view after Slide to Pay)
+  if (showPaymentStep && cart.length > 0) {
+    const isWalletFullCover = walletAmountToUse > 0 && finalAmountToPay === 0;
+    const isFreeOrder = finalAmountToPay === 0 && walletAmountToUse === 0;
+    const payableRounded = Math.ceil(finalAmountToPay);
+
+    const confirmButtonLabel = isPlacingOrder
+      ? "Processing Order..."
+      : isWalletFullCover
+        ? "Confirm Order • Paid via Wallet (₹0)"
+        : isFreeOrder
+          ? "Place Free Order"
+          : selectedPayment === "cash"
+            ? `Place COD Order • ₹${payableRounded}`
+            : `Pay Online • ₹${payableRounded}`;
+
+    return (
+      <div className="min-h-screen bg-slate-50/70 pb-36 font-sans">
+        {/* Order Success Overlay */}
+        <CheckoutOrderSuccess orderId={orderId} show={showSuccess} />
+
+        {/* Sticky Header */}
+        <div className="bg-white border-b border-slate-100 py-4 sticky top-0 z-50">
+          <div className="max-w-3xl mx-auto px-4 md:px-6 flex items-center justify-between relative">
+            <button
+              type="button"
+              onClick={() => {
+                if (!isPlacingOrder) setShowPaymentStep(false);
+              }}
+              disabled={isPlacingOrder}
+              aria-label="Back to checkout"
+              className="p-1.5 -ml-1.5 hover:bg-slate-100 rounded-full transition-all disabled:opacity-50"
+            >
+              <ChevronLeft size={24} className="text-gray-900" />
+            </button>
+            <div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center">
+              <h1 className="text-base md:text-lg font-bold text-gray-900 tracking-tight">
+                Select Payment Method
+              </h1>
+              <p className="text-[10px] text-gray-500 font-semibold uppercase tracking-wider mt-0.5">
+                {cartCount} {cartCount === 1 ? "Item" : "Items"} • ₹{payableRounded}
+              </p>
+            </div>
+            <div className="w-8 h-8" />
+          </div>
+        </div>
+
+        <div className="max-w-3xl mx-auto px-4 md:px-6 mt-6 space-y-5">
+          {/* Compact Delivery Address Summary */}
+          <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex items-start gap-3">
+            <div className="h-9 w-9 rounded-full bg-brand-50 text-primary flex items-center justify-center shrink-0 mt-0.5">
+              <MapPin size={18} />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                  Delivering To
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowPaymentStep(false)}
+                  disabled={isPlacingOrder}
+                  className="text-xs font-bold text-primary hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  Change
+                </button>
+              </div>
+              <p className="text-sm font-bold text-slate-800 truncate mt-0.5">
+                {displayName}{displayPhone ? ` • ${displayPhone}` : ""}
+              </p>
+              <p className="text-xs text-slate-500 line-clamp-2 mt-0.5">
+                {displayAddress}
+              </p>
+            </div>
+          </div>
+
+          {/* Payment Options (Online vs COD + Wallet) */}
+          <CheckoutPaymentSelector
+            paymentMethods={paymentMethods}
+            selectedPayment={selectedPayment}
+            onSelectPayment={setSelectedPayment}
+            useWallet={useWallet}
+            onToggleWallet={() => setUseWallet((v) => !v)}
+            walletBalance={user?.walletBalance || 0}
+            walletAmountToUse={walletAmountToUse}
+            finalAmountToPay={finalAmountToPay}
+          />
+
+          {/* COD Availability Notice when outside Indore/Shivpuri */}
+          {!isCodAvailable && !isWalletFullCover && (
+            <div className="bg-amber-50 border border-amber-200/80 rounded-2xl p-3.5 flex items-start gap-2.5 text-amber-800">
+              <ShieldCheck size={18} className="text-amber-600 shrink-0 mt-0.5" />
+              <p className="text-xs font-medium leading-relaxed">
+                Cash on Delivery is available only in <strong>Indore &amp; Shivpuri</strong>. Online payment is selected for your delivery address.
+              </p>
+            </div>
+          )}
+
+          {/* Compact Bill Summary */}
+          <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-2.5">
+            <h3 className="font-black text-slate-800 uppercase text-xs tracking-widest mb-2">
+              Amount Summary
+            </h3>
+            <div className="flex justify-between items-center text-sm">
+              <span className="text-slate-500 font-medium">Item Total</span>
+              <span className="font-bold text-slate-800">
+                ₹{pricingPreview?.productSubtotal ?? cartTotal}
+              </span>
+            </div>
+            <div className="flex justify-between items-center text-sm">
+              <span className="text-slate-500 font-medium">Delivery Fee</span>
+              {isPreviewLoading ? (
+                <span className="text-xs text-slate-400 italic">Calculating...</span>
+              ) : pricingPreview?.shippingRateSource === "local_free" ||
+                (effectiveDeliveryFee === 0 && pricingPreview?.isLocalDelivery) ? (
+                <span className="font-bold text-emerald-600">FREE</span>
+              ) : (
+                <span className="font-bold text-slate-800">₹{effectiveDeliveryFee}</span>
+              )}
+            </div>
+            <div className="flex justify-between items-center text-sm">
+              <span className="text-slate-500 font-medium">
+                Handling Fee ({selectedPayment === "cash" ? "COD" : "Online"})
+              </span>
+              {isPreviewLoading ? (
+                <span className="text-xs text-slate-400 italic">Updating...</span>
+              ) : (
+                <span className="font-bold text-slate-800">₹{fallbackHandlingFee}</span>
+              )}
+            </div>
+            {Number(pricingPreview?.taxTotal || 0) > 0 && (
+              <div className="flex justify-between items-center text-sm">
+                <span className="text-slate-500 font-medium">Tax</span>
+                <span className="font-bold text-slate-800">₹{pricingPreview.taxTotal}</span>
+              </div>
+            )}
+            {discountAmount > 0 && (
+              <div className="flex justify-between items-center text-sm text-primary">
+                <span className="font-medium">
+                  Coupon Discount{selectedCoupon?.code ? ` (${selectedCoupon.code})` : ""}
+                </span>
+                <span className="font-bold">-₹{discountAmount}</span>
+              </div>
+            )}
+            {selectedTip > 0 && (
+              <div className="flex justify-between items-center text-sm text-pink-600">
+                <span className="font-medium">Delivery Partner Tip</span>
+                <span className="font-bold">₹{selectedTip}</span>
+              </div>
+            )}
+            {walletAmountToUse > 0 && (
+              <div className="flex justify-between items-center text-sm text-emerald-700">
+                <span className="font-medium">Wallet Applied</span>
+                <span className="font-bold">-₹{walletAmountToUse}</span>
+              </div>
+            )}
+            <div className="pt-3 mt-1 border-t border-dashed border-slate-200 flex justify-between items-center">
+              <span className="font-black text-slate-900 text-base uppercase tracking-tight">
+                Total Payable
+              </span>
+              <span className="font-black text-primary text-2xl tracking-tight">
+                {isPreviewLoading ? "..." : `₹${payableRounded}`}
+              </span>
+            </div>
+          </div>
+
+          {/* Desktop Action Button */}
+          <div className="hidden lg:block pt-2">
+            <button
+              type="button"
+              onClick={handlePlaceOrder}
+              disabled={isPlacingOrder || isPreviewLoading}
+              className="w-full h-14 rounded-full bg-primary hover:bg-[#0b721b] text-white font-black text-base uppercase tracking-wider shadow-lg shadow-primary/25 transition-all active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {isPlacingOrder || isPreviewLoading ? (
+                <div className="h-5 w-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              ) : selectedPayment === "cash" && !isWalletFullCover ? (
+                <Banknote size={20} />
+              ) : (
+                <CreditCard size={20} />
+              )}
+              <span>{confirmButtonLabel}</span>
+            </button>
+            <p className="text-center text-[10px] text-slate-400 font-bold mt-3 uppercase tracking-[0.1em]">
+              🔒 SSL encrypted secure checkout
+            </p>
+          </div>
+        </div>
+
+        {/* Sticky Footer — Mobile Only */}
+        <div className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 px-4 py-4 shadow-[0_-10px_40px_rgba(0,0,0,0.08)] z-50 rounded-t-3xl">
+          <div className="max-w-3xl mx-auto">
+            <button
+              type="button"
+              onClick={handlePlaceOrder}
+              disabled={isPlacingOrder || isPreviewLoading}
+              className="w-full h-14 rounded-full bg-primary hover:bg-[#0b721b] text-white font-black text-sm uppercase tracking-wider shadow-lg shadow-primary/25 transition-all active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {isPlacingOrder || isPreviewLoading ? (
+                <div className="h-5 w-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              ) : selectedPayment === "cash" && !isWalletFullCover ? (
+                <Banknote size={20} />
+              ) : (
+                <CreditCard size={20} />
+              )}
+              <span>{confirmButtonLabel}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-white pb-32 font-sans">
       {/* Order Success Overlay */}
@@ -1866,18 +2122,6 @@ const CheckoutPage = () => {
               selectedPayment={selectedPayment}
             />
 
-            {/* Payment Selector */}
-            <CheckoutPaymentSelector
-              paymentMethods={paymentMethods}
-              selectedPayment={selectedPayment}
-              onSelectPayment={setSelectedPayment}
-              useWallet={useWallet}
-              onToggleWallet={() => setUseWallet((v) => !v)}
-              walletBalance={user?.walletBalance || 0}
-              walletAmountToUse={walletAmountToUse}
-              finalAmountToPay={finalAmountToPay}
-            />
-
             {/* Desktop Slide to Pay */}
             <div className="hidden lg:block">
               {hasOutOfStockItems ? (
@@ -1909,16 +2153,13 @@ const CheckoutPage = () => {
               ) : (
                 <SlideToPay
                   amount={finalAmountToPay}
-                  onSuccess={hasValidAddress ? handlePlaceOrder : (currentAddress?.address ? handleOpenEditAddress : handleOpenAddAddress)}
+                  onSuccess={hasValidAddress ? handleProceedToPayment : (currentAddress?.address ? handleOpenEditAddress : handleOpenAddAddress)}
                   isLoading={isPlacingOrder || isPreviewLoading || (hasValidAddress && !pricingPreview)}
+                  processingText={hasValidAddress ? "Opening Payment" : "Opening Address"}
                   text={
                     !hasValidAddress
                       ? "Add Address to Order"
-                      : walletAmountToUse > 0 && finalAmountToPay === 0
-                        ? "Pay via Wallet (₹0)"
-                        : finalAmountToPay === 0
-                          ? "Place Free Order"
-                          : "Order Now"
+                      : "Slide to Pay"
                   }
                 />
               )}
@@ -1962,16 +2203,13 @@ const CheckoutPage = () => {
           ) : (
             <SlideToPay
               amount={finalAmountToPay}
-              onSuccess={hasValidAddress ? handlePlaceOrder : (currentAddress?.address ? handleOpenEditAddress : handleOpenAddAddress)}
+              onSuccess={hasValidAddress ? handleProceedToPayment : (currentAddress?.address ? handleOpenEditAddress : handleOpenAddAddress)}
               isLoading={isPlacingOrder || isPreviewLoading || (hasValidAddress && !pricingPreview)}
+              processingText={hasValidAddress ? "Opening Payment" : "Opening Address"}
               text={
                 !hasValidAddress
                   ? "Add Address to Proceed"
-                  : walletAmountToUse > 0 && finalAmountToPay === 0
-                    ? "Pay via Wallet (₹0)"
-                    : finalAmountToPay === 0
-                      ? "Place Free Order"
-                      : "Slide to Pay"
+                  : "Slide to Pay"
               }
             />
           )}

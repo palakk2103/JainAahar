@@ -240,7 +240,7 @@ export const LocationProvider = ({ children }) => {
         handleLocationError,
         {
           enableHighAccuracy: true,
-          timeout: 4000,
+          timeout: 10000,
           maximumAge: 60000,
         },
       );
@@ -298,8 +298,10 @@ export const LocationProvider = ({ children }) => {
     refreshAddresses();
   }, [refreshAddresses]);
 
-  // On mount: only restore from cache. Do NOT auto-fetch – browsers block the
-  // location prompt unless it's triggered by a user gesture (e.g. tap).
+  // On mount: restore cached location immediately for instant UI, then always
+  // attempt to fetch the user's live current location so it stays fresh.
+  // Never persist the hardcoded default location on failure (otherwise future
+  // opens would skip live detection for 30 days).
   useEffect(() => {
     const parsed = getJSON(STORAGE_KEY, null);
     const addressName = parsed?.address || parsed?.name;
@@ -316,18 +318,9 @@ export const LocationProvider = ({ children }) => {
         },
         { persist: false, updateSavedHome: false },
       );
-    } else {
-      // Auto-fetch live location immediately on first load
-      fetchAndCacheLocation().then((result) => {
-        // If the browser blocks it or an error occurs, fallback to default location
-        if (!result.ok) {
-          updateLocation(currentLocation, {
-            persist: true,
-            updateSavedHome: false,
-          });
-        }
-      });
     }
+
+    fetchAndCacheLocation();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
